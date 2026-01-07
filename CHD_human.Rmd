@@ -1,0 +1,1082 @@
+---
+title: "CHD dataset notebook"
+---
+
+This notebook explores CHD datasets from Hill et al. (Nature, 2022)
+
+Hill dataset composed of 9 pediatric CHD heart samples and 4 donated control pediatric hearts. 
+  - controls composed of 3 wks, 10 wks, 2 yrs, 4 yrs
+  - Injured samples composed of TOF, HLHS, dilated cardiomyopathy (DCM), hypertrophic cardiomyopathy (HCM)
+
+
+Important points in Hill dataset:
+  - 3 CM clusters (C1 = cntrl, 2 = cntrl + chd, 3 = chd)
+  - No transcriptomic differences between LV and RV (thus focused on age and diagnosis)
+  - 
+
+Check if there are cells that are CM4 like in the CHD datasets. If present it could be 
+
+
+```{r}
+suppressPackageStartupMessages({
+  library(Seurat)
+  library(tidyverse)
+  library(scDblFinder)
+  library(caret)
+  library(DESeq2)
+  library(org.Hs.eg.db)
+})
+
+miao_cm <- read_rds("/scratch/kwon.so/miao_cm.rds")
+
+# markers from Hill et al. (2022) paper
+marker_genes <- list(
+  CM = c("TTN", "TECRL", "WBSCR17"),
+  FB = c("COL4A4", "ABCA6"),
+  EC = c("VWF", "BTNL9", "NOSTRIN"),
+  EndoC = c("NUM1L1", "SMOC1"),
+  LEC = c("TBX1", "PIEZO2"),
+  SMC = c("MYH11", "LGR6"),
+  Peri = c("EGFLAM", "RGS5", "GUCY1A2"),
+  Adipo = c("GPAM", "SCD", "SLC19A3"),
+  Neuro = c("XKR4", "PTPRZ1", "KCNH8"),
+  EpiC = c("KRT18", "MUC16", "WWC1"), 
+  EpiL = c("LRP2", "KLF5"), 
+  T = c("CD247", "THEMIS", "RUNX3"),
+  Macro = c("CD163", "STAB1", "RBM47"),
+  Mast = c("CPA3", "CDK15")
+)
+
+# markers from Kuppe et al. paper
+kuppe_markers <- list(
+  CM = c("RYR2", "MYH7"),
+  FB = c("DCN", "PDGFRA"),
+  EC = c("VWF", "PECAM1"),
+  SMC = c("MYH11", "MYLK"),
+  Adipo = c("GPAM", "FASN"),
+  Lymph = c("CD8A", "IL7R"),
+  Mast = c("KIT", "CPA3"),
+  Myeloid = c("CD14", "C1QA"),
+  Neuronal = c("NRXN1"),
+  Peri = c("RGS5", "ABCC9"),
+  Cycling_cells = c("MKI67")
+)
+
+cm4_markers <- c("1700016D06Rik","2010107E04Rik","Acadvl","Acot2","Acta1","Acta2","Actb","Actc1","Aldoa","Anapc13","Anxa2","Apoe","Aprt","Arl6ip1","Arpc1b","Aspn","Atox1","Atp5b","Atp5e","Atp5g1","Atp5g3","Atp5h","Atp5j","Atp5j2","Atp5l","B2m","Bgn","Calm1","Calr","Cav1","Cd34","Cd63","Cd9","Cd93","Cdh5","Cdk1","Cenpf","Cfap46","Cfl1","Chchd10","Ckm","Cks2","Clu","Col14a1","Col15a1","Col1a1","Col1a2","Col3a1","Col4a1","Col5a1","Col5a2","Col6a1","Col6a2","Col6a3","Cox5a","Cox5b","Cox6a2","Cox6b1","Cox6c","Cox7a2","Cox7c","Cox8b","Crip1","Cryab","Cst3","Cstb","Cthrc1","Ctla2a","Ctla4","Ctsb","Ctsd","Ctsl","Ctsz","Cycs","Dbi","Dcn","Ddah1","Des","Dpt","Ebf1","Eef1a1","Eln","Emilin1","Emp1","Ets1","Fabp3","Fabp3-ps1","Fabp4","Fabp5","Fbn1","Fcrla","Fh1","Fn1","Fstl1","Fth1","Ftl1","Fyb","Gclm","Gm10036","Gm10053","Gm10073","Gm10116","Gm10250","Gm10260","Gm10263","Gm11273","Gm11808","Gm2000","Gm8186","Gm8730","Gm8797","Gm9493","Gm9843","Gnai2","Gpihbp1","Gpx1","Gpx3","Grik3","Grn","Gsn","H19","H2-D1","H2afz","Hba-a1","Hba-a2","Hbb-bs","Hbb-bt","Hist1h2bc","Hnrnpa0","Hsd17b4","Hsp90ab1","Hspa8","Hspb1","Hspe1","Ifitm2","Ifitm3","Igfbp7","Itm2a","Itm2b","Kcnk2","Lgals1","Loxl2","Ltbp4","Lum","Ly6e","Lyz2","Maged2","Marcks","Mb","Mdh2","Mdk","Mfap2","Mfap4","Mgp","Mgst3","Mif","mt-Atp6","mt-Co1","mt-Co2","mt-Co3","mt-Cytb","mt-Nd1","mt-Nd2","mt-Nd3","mt-Nd4","mt-Nd4l","mt-Nd5","mt-Nd6","Mt1","Mt2","Myl3","Ndufa1","Ndufa12","Ndufa2","Ndufa4","Ndufa5","Ndufb11","Ndufb5","Ndufb7","Ndufb8","Ndufb9","Ndufc1","Ndufs2","Ndufs6","Ndufv3","Nid1","Nppa","Nrg1","P4hb","Pcolce","Pdha1","Pdia6","Pfn1","Pgam2","Plcb1","Pmp22","Postn","Ppia","Prdx1","Prdx4","Prdx5","Psap","Ptma","Ptn","Ptrf","Pttg1","Rabgef1","Rbp1","Rcn3","Rgs5","Rpl17","Rpl18a","Rpl19","Rpl26","Rpl27-ps3","Rpl27a","Rpl32","Rpl35a","Rpl41","Rpl6l","Rpl9-ps6","Rplp0","Rplp1","Rps12-ps3","Rps14","Rps16","Rps18-ps3","Rps19","Rps23","Rps26-ps1","Rps27a","Rps27rt","Rps29","Rps3","Rps3a1","Rps4x","Rps5","Rps6","Rps8","Rps9","Rpsa","S100a1","S100a10","S100a11","S100a16","S100a6","Sepp1","Serpine2","Serpinh1","Sfrp1","Slc16a2","Slc39a1","Spag6l","Sparc","Sparcl1","Spp1","Stmn1","Tagln","Tagln2","Tecpr2","Thbs1","Timp1","Tmsb10","Tmsb4x","Top2a","Tpi1","Tpt1","Tspan13","Tspo","Tuba1a","Tuba1b","Tubb4b","Tubb5","Txn1","Txndc5","Ubb","Ucp2","Uqcr10","Uqcr11","Uqcrb","Uqcrfs1","Uqcrh", "Uqcrq", "Vim", "Wbp5", "Wdr89")
+
+cm4_human <- orthogene::convert_orthologs(gene_df = cm4_markers,
+                                        gene_input = "rownames", 
+                                        gene_output = "rownames", 
+                                        input_species = "mouse",
+                                        output_species = "human",
+                                        non121_strategy="drop_both_species",
+                                        method = "gprofiler")
+
+cm4_human <- rownames(cm4_human)
+
+# anchors integration function
+anchors_integration <- function(obj, res = 0.5) {
+  anchors <- FindIntegrationAnchors(object.list = list(miao_cm, obj), dims = 1:30)
+  combined <- IntegrateData(anchorset = anchors, dims = 1:30)
+  
+  combined <- combined %>%
+    ScaleData() %>% 
+    RunPCA()
+  
+  combined <- combined %>% FindNeighbors(dims = 1:30) %>% 
+    FindClusters(resolution = res) %>% 
+    RunUMAP(dims = 1:30)
+  
+  return(combined)
+}
+
+here::i_am("CHD_human.Rmd")
+```
+
+
+# Hill dataset
+```{r}
+hill_data <- Read10X("/scratch/kwon.so/cm4_multi_species/data/CHD_data/hill/", gene.column = 1, cell.column = 1)
+hill_meta <- read_csv("/scratch/kwon.so/cm4_multi_species/data/CHD_data/hill/AllNuclei_snRNA_metadata.csv")
+hill_meta <- hill_meta[-1, ] %>% 
+  select(-c(organ__ontology_label, NAME, orig_ident, echoEF, vers10X, labID2,
+            patientID, species, species__ontology_label, disease, disease__ontology_label,
+            organ, library_preparation_protocol, library_preparation_protocol__ontology_label,
+            labID, colors, nCount_RNA, nFeature_RNA))
+
+hill_seu <- CreateSeuratObject(counts = hill_data, project = "hill")
+hill_seu$dataset <- "hill_paper"
+
+hill_seu <- AddMetaData(hill_seu, metadata = hill_meta)
+hill_seu$combined_celltype <- hill_seu$MainCellType
+
+
+VlnPlot(hill_seu, features = c("nCount_RNA", "nFeature_RNA"), pt.size = 0, group.by = "dataset")
+VlnPlot(hill_seu, features = c("nCount_RNA", "nFeature_RNA"), pt.size = 0)
+
+# doublet removal 
+sce <- as.SingleCellExperiment(hill_seu) %>% scDblFinder(samples = "orig.ident")
+sce_scores <- sce@colData %>% data.frame() %>% dplyr::select(scDblFinder.class)
+hill_seu <- AddMetaData(hill_seu, metadata = sce_scores) %>% 
+  subset(subset = scDblFinder.class == "singlet")
+
+# process dataset 
+hill_seu <- hill_seu %>%
+  NormalizeData() %>% 
+  FindVariableFeatures(nfeatures = 2000) %>% 
+  ScaleData() %>% 
+  RunPCA()
+
+hill_seu <- hill_seu %>% 
+  FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30)
+
+DimPlot(hill_seu, reduction = "umap", group.by = c("combined_celltype", "batch_indices"))
+
+
+# write_rds(hill_seu, "/scratch/kwon.so/hill_seu_preprocessed_before_harmony.rds")
+```
+## testing harmony integration in hill dataset 
+```{r}
+hill_seu <- read_rds("/scratch/kwon.so/hill_seu_preprocessed_before_harmony.rds")
+
+# subset for CMs
+hill_cm <- subset(hill_seu, subset = MainCellType == "CM")
+hill_test <- hill_cm
+
+
+#### testing harmony before normalizing and scaling
+# hill_test <- harmony::RunHarmony(hill_test, group.by.vars = "batch_indices")
+# hill_test <- hill_test %>% 
+#   FindNeighbors(dims = 1:30, reduction = "harmony") %>% 
+#   FindClusters(resolution = 0.5)
+# hill_test <- RunUMAP(hill_test, dims = 1:30, reduction = "harmony", reduction.name = "harmony.umap")
+# DimPlot(hill_test, reduction = "harmony.umap", group.by = c("MainCellType"))
+# DimPlot(hill_cm, reduction = "umap", group.by = "MainCellType")
+# DimPlot(hill_seu, reduction = "umap", group.by = "MainCellType")
+
+
+# testing another integration approach ----- this does not work at the integration step because of some error
+hill_test[["RNA"]] <- split(hill_test[["RNA"]], f = hill_test$batch_indices, layers = "counts")
+
+merged <- merge(hill_test, miao_cm)
+
+merged <- DietSeurat(merged, layers = c("counts.0.hill", "counts.2.hill", "counts.28.hill", "counts.29.hill", "counts.22.hill", "counts.25.hill", "counts.26.hill", "counts.27.hill", "counts.23.hill", "counts.24.hill", "counts.1.hill", "counts.14.hill", "counts.15.hill", "counts.16.hill", "counts.10.hill", "counts.11.hill", "counts.12.hill", "counts.13.hill", "counts.17.hill", "counts.6.hill", "counts.7.hill", "counts.8.hill", "counts.9.hill", "counts.32.hill", "counts.3.hill", "counts.33.hill", "counts.30.hill", "counts.31.hill", "counts.4.hill", "counts.5.hill", "counts.SeuratProject"), assays = "RNA")
+
+merged <- merged %>% 
+  NormalizeData() %>%
+  FindVariableFeatures() %>%
+  ScaleData() %>%
+  RunPCA()
+
+merged <- IntegrateLayers(object = merged, method = CCAIntegration,
+  orig.reduction = "pca", new.reduction = "cca_integration", assay = "RNA")
+
+# merged <- JoinLayers(merged)  # did not join layers
+
+# write_rds(merged, "/scratch/kwon.so/hill_merged_miao_testing_need_check_integration.rds")
+merged <- read_rds("/scratch/kwon.so/hill_merged_miao_testing_need_check_integration.rds")
+
+
+###################### this part not working; might be ram is runnig low 
+merged <- merged %>% 
+  FindNeighbors(dims = 1:11, reduction = "cca_integration") %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:11, reduction = "cca_integration", reduction.name = "cca.umap")
+
+DimPlot(merged, reduction = "cca.umap", group.by = "MainCellType")
+
+```
+
+## processing hill_cm and integrating with Miao's object 
+```{r}
+##### when i process the subset and then harmonize, two CM clusters appear that I do not know why they are separate 
+hill_cm <- hill_cm %>%
+  NormalizeData() %>% 
+  FindVariableFeatures(nfeatures = 2000) %>% 
+  ScaleData() %>% 
+  RunPCA()
+
+DimPlot(hill_cm, reduction = "pca", group.by = c("diagnosis", "region"))
+
+# module score of CM4 markers
+hill_cm <- AddModuleScore(hill_cm, features = list(cm4_human), name = "CM4_score")
+VlnPlot(hill_cm, features = "CM4_score1", group.by = "ClinicalRank", pt.size = 0) + 
+  geom_hline(yintercept = 0, linetype = "dotted")
+VlnPlot(hill_cm, features = "CM4_score1", group.by = "age", pt.size = 0) + 
+  geom_hline(yintercept = 0, linetype = "dotted")
+
+# integration of CMs
+hill_cm <- harmony::RunHarmony(hill_cm, group.by.vars = "batch_indices")
+hill_cm <- hill_cm %>% 
+  FindNeighbors(dims = 1:30, reduction = "harmony") %>% 
+  FindClusters(resolution = 0.5)
+hill_cm <- RunUMAP(hill_cm, dims = 1:30, reduction = "harmony", reduction.name = "harmony.umap")
+
+DimPlot(hill_cm, reduction = "harmony.umap", group.by = c("MainCellType", "region"))
+DimPlot(hill_cm, reduction = "harmony.umap", group.by = c("age", "batch_indices"))
+DimPlot(hill_cm, reduction = "umap", group.by = c("age", "batch_indices"))
+
+
+# write_rds(hill_cm, "/scratch/kwon.so/hill_cm_preprocessed.rds")
+hill_cm <- read_rds("/scratch/kwon.so/hill_cm_preprocessed.rds")
+
+# set rownames to be mouse to integrate with miao's
+hill_cm_mtx <- hill_cm@assays$RNA$counts
+hill_cm_mouse_counts <- orthogene::convert_orthologs(gene_df = hill_cm_mtx,
+                                                     gene_input = "rownames",
+                                                     gene_output = "rownames",
+                                                     input_species = "human",
+                                                     output_species = "mouse",
+                                                     non121_strategy="drop_both_species", 
+                                                     method = "gprofiler")
+
+hill_cm_conv <- CreateSeuratObject(hill_cm_mouse_counts, meta.data = hill_cm@meta.data)
+
+hill_cm_conv <- hill_cm_conv %>% 
+  NormalizeData(normalization.method = "LogNormalize") %>% 
+  FindVariableFeatures(nfeatures = 2000) %>% 
+  ScaleData() %>% 
+  RunPCA()
+
+# write_rds(hill_cm_conv, "/scratch/kwon.so/hill_chd_mouse_converted.rds")
+
+# integrate with Miao object
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, hill_cm_conv), dims = 1:30)
+combined_hill <- IntegrateData(anchorset = anchors, dims = 1:30)
+
+combined_hill <- combined_hill %>%
+  ScaleData() %>% 
+  RunPCA()
+
+combined_hill <- combined_hill %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30)
+
+DimPlot(combined_hill, reduction = "umap", group.by = "combined_celltype")
+DimPlot(combined_hill, reduction = "umap", group.by = "age")
+DimPlot(combined_hill, reduction = "umap", group.by = "seurat_clusters")
+DimPlot(combined_hill, reduction = "umap", group.by = "diagnosis")
+DimPlot(combined_hill, reduction = "umap", group.by = "ClinicalRank")
+
+
+# testing if harmony by age works
+combined_hill <- harmony::RunHarmony(combined_hill, group.by.vars = "age")
+combined_hill <- combined_hill %>% 
+  FindNeighbors(dims = 1:30, reduction = "harmony") %>% 
+  FindClusters(resolution = 0.5)
+combined_hill <- RunUMAP(combined_hill, dims = 1:30, reduction = "harmony", reduction.name = "harmony.umap")
+
+DimPlot(combined_hill, reduction = "harmony.umap", group.by = c("age", "combined_celltype", "ClinicalRank"))
+
+hill_seu@meta.data
+hill_cm@meta.data %>% select(age, ClinicalRank, CM4_score1) %>% group_by(ClinicalRank, age) %>% summarise(n = n())
+```
+
+# Integrating with Miao's object only by condition 
+```{r}
+hill_cm_conv <- read_rds("/scratch/kwon.so/hill_chd_mouse_converted.rds")
+
+# DimPlot(miao_cm, reduction = "umap", group.by = "CellType_New")
+
+dcm_cm <- subset(hill_cm_conv, subset = ClinicalRank == "DCM")
+donor_cm <- subset(hill_cm_conv, subset = ClinicalRank == "Donor")
+hcm_cm <- subset(hill_cm_conv, subset = ClinicalRank == "HCM")
+hlhs_cm <- subset(hill_cm_conv, subset = ClinicalRank == "HF_HLHS")
+neo_hlhs_cm <- subset(hill_cm_conv, subset = ClinicalRank == "Neo_HLHS")
+tof_cm <- subset(hill_cm_conv, subset = ClinicalRank == "TOF")
+
+combined_dcm <- anchors_integration(dcm_cm)
+combined_donor <- anchors_integration(donor_cm)
+combined_hcm <- anchors_integration(hcm_cm)
+combined_hlhs <- anchors_integration(hlhs_cm)
+combined_neo_hlhs <- anchors_integration(neo_hlhs_cm)
+combined_tof <- anchors_integration(tof_cm)
+
+DimPlot(combined_dcm, reduction = "umap", group.by = c("combined_celltype")) + ggtitle(c("DCM"))
+DimPlot(combined_donor, reduction = "umap", group.by = c("combined_celltype")) + ggtitle("Donor")
+DimPlot(combined_hcm, reduction = "umap", group.by = c("combined_celltype")) + ggtitle("HCM")
+DimPlot(combined_hlhs, reduction = "umap", group.by = c("combined_celltype")) + ggtitle("HF_HLHS")
+DimPlot(combined_neo_hlhs, reduction = "umap", group.by = c("combined_celltype", "seurat_clusters")) + ggtitle("Neo_HLHS")
+DimPlot(combined_tof, reduction = "umap", group.by = c("combined_celltype", "age")) + ggtitle("TOF")
+
+# save(combined_dcm, combined_donor, combined_hcm, combined_hlhs, combined_neo_hlhs, combined_tof,
+#      file = "/scratch/kwon.so/chd_diseases_combined_dataset.RData")
+load("/scratch/kwon.so/chd_diseases_combined_dataset.RData", verbose = T)
+
+
+# do a correlation of cm4 cluster markers with each of the conditions
+cm4_cluster <- FindMarkers(miao_cm, ident.1 = "CM4", only.pos = T)
+dcm_markers <- FindMarkers(hill_cm_conv, group.by = "ClinicalRank", ident.1 = "DCM", only.pos = T)
+donor_markers <- FindMarkers(hill_cm_conv, group.by = "ClinicalRank", ident.1 = "Donor", only.pos = T)
+hcm_markers <- FindMarkers(hill_cm_conv, group.by = "ClinicalRank", ident.1 = "HCM", only.pos = T)
+hlhs_markers <- FindMarkers(hill_cm_conv, group.by = "ClinicalRank", ident.1 = "HF_HLHS", only.pos = T)
+neo_hlhs_markers <- FindMarkers(hill_cm_conv, group.by = "ClinicalRank", ident.1 = "Neo_HLHS", only.pos = T)
+tof_markers <- FindMarkers(hill_cm_conv, group.by = "ClinicalRank", ident.1 = "TOF", only.pos = T)
+
+hill_cm_conv <- AddModuleScore(hill_cm_conv, features = list(rownames(cm4_cluster), rownames(dcm_markers), rownames(donor_markers), rownames(hcm_markers), rownames(hlhs_markers), rownames(neo_hlhs_markers), rownames(tof_markers)), name = c("CM4_score", "DCM_score", "Donor_score", "HCM_score", "HLHS_score", "Neo_HLHS_score", "TOF_score"))
+
+matrix_meta <- hill_cm_conv@meta.data
+correlations <- cor(dplyr::select(matrix_meta, CM4_score1, DCM_score2, Donor_score3,
+                                  HCM_score4, HLHS_score5, Neo_HLHS_score6, TOF_score7))
+
+pheatmap::pheatmap(mat = correlations,
+         col = colorRampPalette(c("red", "#FAF8F1", "lightblue"))(500),
+         display_numbers = TRUE,
+         main = "Marker genes correlations",
+         symm = TRUE)
+
+# do correlations with top 500 genes from each condition
+```
+
+## Integrate neo HLHS and TOF with Pu data and Miao's object 
+This will show whether the cells that overlap with CM4 in mice also overlaps in Pu lab dataset 
+```{r}
+# loading pu dataset
+load("/scratch/kwon.so/cm4_multi_species/data/fetal_human/pu_lab/Myo_converted.Rdata", verbose = T)
+Myo_converted$combined_celltype <- Myo_converted$CellType
+Myo_converted$dataset <- "Pu_data"
+Myo_converted@meta.data
+
+DimPlot(Myo_converted, reduction = "umap", group.by = c("combined_celltype", "orig.ident"))
+
+# integrating Neo_HLHS
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, neo_hlhs_cm, Myo_converted), dims = 1:30)
+neo_pu_miao <- IntegrateData(anchorset = anchors, dims = 1:30)
+neo_pu_miao <- neo_pu_miao %>%
+  ScaleData() %>% 
+  RunPCA()
+neo_pu_miao <- neo_pu_miao %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 3.0) %>% 
+  RunUMAP(dims = 1:30)
+
+# integrating TOF 
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, tof_cm, Myo_converted), dims = 1:30)
+tof_pu_miao <- IntegrateData(anchorset = anchors, dims = 1:30)
+tof_pu_miao <- tof_pu_miao %>%
+  ScaleData() %>% 
+  RunPCA()
+tof_pu_miao <- tof_pu_miao %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30)
+
+# write_rds(neo_pu_miao, "/scratch/kwon.so/neo_hlhs_miao_pu.rds")
+# write_rds(tof_pu_miao, "/scratch/kwon.so/tof_miao_pu.rds")
+neo_pu_miao <- read_rds("/scratch/kwon.so/neo_hlhs_miao_pu.rds")
+
+  
+DimPlot(neo_pu_miao, reduction = "umap", group.by = c("combined_celltype", "seurat_clusters"), label = T)
+DimPlot(tof_pu_miao, reduction = "umap", group.by = c("combined_celltype"), label = T)
+
+
+########## neonatal HLHS processing ##########
+# resolution 0.9 for neo_pu_miao shows a cluster for neonatal and pu data clustering close to CM4 
+## adding module score and seeing if the module score is high 
+DefaultAssay(neo_pu_miao) <- "RNA"
+neo_pu_miao <- AddModuleScore(JoinLayers(neo_pu_miao), features = list(cm4_markers), name = "CM4_module")
+VlnPlot(neo_pu_miao, features = "CM4_module1", group.by = "seurat_clusters", pt.size = 0)
+DimPlot(neo_pu_miao, reduction = "umap", group.by = c("combined_celltype", "seurat_clusters"), label = T)
+
+# write_rds(neo_pu_miao, "/scratch/kwon.so/neo_pu_miao_clustered.rds")
+neo_pu_miao <- read_rds("/scratch/kwon.so/neo_pu_miao_clustered.rds")
+
+# adding cm4-like column (clusters 11, 17, 20, 22, 27, 30, 32, 34)
+neo_pu_miao$cm4_like <- neo_pu_miao@meta.data %>% 
+  dplyr::mutate(cm4_like = ifelse(seurat_clusters %in% c(11, 17, 20, 22, 27, 30, 32, 34) | combined_celltype == "CM4",
+                                  "cm4_like", combined_celltype))
+
+DimPlot(neo_pu_miao, reduction = "umap", group.by = c("cm4_like"))
+
+
+# dataset proportion of cm4_like ------------- TODO: Fix or might be irrelevant
+# tot_cm4_like <- sum(neo_pu_miao$cm4_like == "cm4_like")
+# neo_pu_miao@meta.data %>% 
+#   dplyr::filter(cm4_like == "cm4_like") %>% 
+#   group_by(dataset) %>% 
+#   summarise(n = n()) %>%
+#   dplyr::mutate(proportion = n / tot_cm4_like * 100) %>% 
+#   ggplot(aes(dataset, proportion)) + geom_col()
+
+# proportion of CM4 for each dataset 
+neo_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data") %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu data CM4 proportion")
+
+## subset for ctrl 3 & 4 and then calculate proportions since similar age to HLHS --- wrong way to make proportions since *total_pu*
+neo_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data" & orig.ident %in% c("Ctrl 1")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control1 CM4 proportion")
+
+neo_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data" & orig.ident %in% c("Ctrl 2")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control2 CM4 proportion")
+
+neo_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data" & orig.ident %in% c("Ctrl 3")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control3 CM4 proportion")
+
+neo_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data" & orig.ident %in% c("Ctrl 4")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control4 CM4 proportion")
+
+### since the proportions are weird try separating by control first and seeing what their myo3 proportion is 
+Myo_converted@meta.data %>% 
+  dplyr::filter(orig.ident %in% c("Ctrl 1")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(combined_celltype, total_pu) %>%
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control1 Myo proportion")
+Myo_converted@meta.data %>% 
+  dplyr::filter(orig.ident %in% c("Ctrl 2")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(combined_celltype, total_pu) %>%
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control2 Myo proportion")
+Myo_converted@meta.data %>% 
+  dplyr::filter(orig.ident %in% c("Ctrl 3")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(combined_celltype, total_pu) %>%
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control3 Myo proportion")
+Myo_converted@meta.data %>% 
+  dplyr::filter(orig.ident %in% c("Ctrl 4")) %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(combined_celltype, total_pu) %>%
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu control4 Myo proportion")
+
+# ^^^^^^^
+
+neo_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "miao_data") %>% 
+  dplyr::mutate(total_miao = n()) %>% 
+  group_by(cm4_like, total_miao) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_miao * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Miao object CM4 proportion")
+
+neo_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "hill_paper") %>% 
+  dplyr::mutate(total_hill = n()) %>% 
+  group_by(cm4_like, total_hill) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_hill * 100) %>%
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Neonatal HLHs CM4 proportion")
+```
+
+## Differential expression analysis between neo HLHS and Pu dataset ::: do not run this one.. there is one below that works
+```{r}
+########## do this differential analysis with the Myo object since it contains human gene names and will be more similar between the both object 
+## but the thing is that the Myo object processing occurs in chunk 9 or something (current chunk 7)
+
+
+# create pseudobulk samples (myo_converted will be control samples)
+neo_hlhs_cm$replicate <- createFolds(y = neo_hlhs_cm$ClinicalRank, k = 3, list = F)
+neo_hlhs_cm@meta.data <- neo_hlhs_cm@meta.data %>%
+  dplyr::mutate(replicate = ifelse(replicate == 1, "hlhs.1",
+                                   ifelse(replicate == 2, "hlhs.2", "hlhs.3")))
+
+Myo_converted$replicate <- createFolds(y = Myo_converted$orig.ident, k = 3, list = F)
+Myo_converted@meta.data <- Myo_converted@meta.data %>%
+  dplyr::mutate(replicate = ifelse(replicate == 1, "pu.1",
+                                   ifelse(replicate == 2, "pu.2", "pu.3")))
+
+# creating pseudobulk ::::::::: but there is an error somewhere because the pu replicates are decimal numbers somehow
+pseudo_neo_pu_merge <- merge(neo_hlhs_cm, Myo_converted)
+pseudo_neo_pu_merge@meta.data
+
+# aggregate expression by replicate 
+pseudo_neo_pu <- AggregateExpression(pseudo_neo_pu_merge, group.by = "replicate")[["RNA"]]
+
+# create metadata specifying samples
+pseudo_neo_pu_meta <- data.frame(sample = c("hlhs.1", "hlhs.2", "hlhs.3",
+                                            "pu.1", "pu.2", "pu.3"), 
+                                 condition = relevel(as.factor(c(rep("HLHS", 3),
+                                                                 rep("Control", 3))),
+                                                     ref = "Control"))
+
+dds <- DESeqDataSetFromMatrix(pseudo_neo_pu, colData = pseudo_neo_pu_meta, design = ~condition) 
+rld <- rlog(dds, blind=TRUE)
+plotPCA(rld, intgroup = "condition")
+```
+
+
+### find the proportion of cm4_like for TOF samples here 
+```{r}
+tof_pu_miao <- read_rds("/scratch/kwon.so/tof_miao_pu.rds")
+
+# change cluster resolution to cluster CM4-like clusters together
+tof_pu_miao <- tof_pu_miao %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 3.0) %>% 
+  RunUMAP(dims = 1:30)
+
+# write_rds(tof_pu_miao, "/scratch/kwon.so/tof_pu_miao_clustered.rds")
+tof_pu_miao <- read_rds("/scratch/kwon.so/tof_pu_miao_clustered.rds")
+
+
+DefaultAssay(tof_pu_miao) <- "RNA"
+tof_pu_miao <- AddModuleScore(JoinLayers(tof_pu_miao), features = list(cm4_markers), name = "CM4_module")
+VlnPlot(tof_pu_miao, features = "CM4_module1", group.by = "seurat_clusters", pt.size = 0)
+DimPlot(tof_pu_miao, reduction = "umap", group.by = c("combined_celltype", "seurat_clusters"), label = T)
+
+# clusters 8, 17, 18, 19, 24, 28, 34
+tof_pu_miao$cm4_like <- tof_pu_miao@meta.data %>% 
+  dplyr::mutate(cm4_like = ifelse(seurat_clusters %in% c(8, 18, 19, 24, 28, 34) | combined_celltype == "CM4",
+                                  "cm4_like", combined_celltype))
+DimPlot(tof_pu_miao, reduction = "umap", group.by = c("cm4_like"))
+
+tof_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data") %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu data CM4 proportion")
+
+tof_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "miao_data") %>% 
+  dplyr::mutate(total_miao = n()) %>% 
+  group_by(cm4_like, total_miao) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_miao * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Miao object CM4 proportion")
+
+tof_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "hill_paper") %>% 
+  dplyr::mutate(total_hill = n()) %>% 
+  group_by(cm4_like, total_hill) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_hill * 100) %>%
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("TOF CM4 proportion")
+
+###### also see which age sample is the one that clusters with the CM4 cluster -- 3 month old clusters with CM4
+```
+
+## separate 3 month old sample from TOF and integrate it alone 
+Next can try to separate all ages into separate objects and then integrate all of them???
+```{r}
+tof_3m <- subset(tof_cm, subset = age == "0y_3m_3d")
+
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, tof_3m, Myo_converted), dims = 1:30)
+tof3_pu_miao <- IntegrateData(anchorset = anchors, dims = 1:30)
+tof3_pu_miao <- tof3_pu_miao %>%
+  ScaleData() %>% 
+  RunPCA()
+tof3_pu_miao <- tof3_pu_miao %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 3.0) %>% 
+  RunUMAP(dims = 1:30)
+
+# write_rds(tof3_pu_miao, "/scratch/kwon.so/tof3m_pu_miao.rds")
+tof3_pu_miao <- read_rds("/scratch/kwon.so/tof3m_pu_miao.rds")
+
+
+DimPlot(tof3_pu_miao, reduction = "umap", group.by = c("combined_celltype", "seurat_clusters"), label = T)
+
+DefaultAssay(tof3_pu_miao) <- "RNA"
+tof3_pu_miao <- AddModuleScore(JoinLayers(tof3_pu_miao), features = list(cm4_markers), name = "CM4_module")
+VlnPlot(tof3_pu_miao, features = "CM4_module1", group.by = "seurat_clusters", pt.size = 0)
+DimPlot(tof3_pu_miao, reduction = "umap", group.by = c("combined_celltype", "seurat_clusters"), label = T)
+
+# annotating cm4-like clusters (11, 12, 22, 27, 32) ::: 10, 21, 26, 31
+tof3_pu_miao$cm4_like <- tof3_pu_miao@meta.data %>% 
+  dplyr::mutate(cm4_like = ifelse(seurat_clusters %in% c(11, 12, 21, 22, 27, 31, 32) | combined_celltype == "CM4",
+                                  "cm4_like", combined_celltype))
+DimPlot(tof3_pu_miao, reduction = "umap", group.by = c("cm4_like"))
+
+# proportions
+tof3_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data") %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu data CM4 proportion")
+
+tof3_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "miao_data") %>% 
+  dplyr::mutate(total_miao = n()) %>% 
+  group_by(cm4_like, total_miao) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_miao * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Miao object CM4 proportion")
+
+tof3_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "hill_paper") %>% 
+  dplyr::mutate(total_hill = n()) %>% 
+  group_by(cm4_like, total_hill) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_hill * 100) %>%
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("TOF 3m CM4 proportion")
+```
+
+
+# Integrating donor samples with Miao and Pu datasets 
+a good way to check if the above is true is if integrating the donor samples shows a similar proportion to Pu lab dataset
+```{r}
+donor_lv <- subset(donor_cm, subset = region == "LV")
+
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, donor_lv, Myo_converted), dims = 1:30) # trying with LV only
+donor_pu_miao <- IntegrateData(anchorset = anchors, dims = 1:30)
+donor_pu_miao <- donor_pu_miao %>%
+  ScaleData() %>% 
+  RunPCA()
+donor_pu_miao <- donor_pu_miao %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 3.0) %>%  # change resolution to fit cm4 like into clusters 
+  RunUMAP(dims = 1:30)
+
+
+# Both regions object
+# write_rds(donor_pu_miao, "/scratch/kwon.so/donor_pu_miao_integrated.rds")
+# donor_pu_miao <- read_rds("/scratch/kwon.so/donor_pu_miao_integrated.rds")
+
+# LV region object
+# write_rds(donor_pu_miao, "/scratch/kwon.so/donor_pu_miao_LV_integrated.rds")
+# donor_pu_miao <- read_rds("/scratch/kwon.so/donor_pu_miao_LV_integrated.rds")
+
+
+DimPlot(donor_pu_miao, reduction = "umap", group.by = c("combined_celltype", "age"), label = T)
+
+
+# overlapping cells with CM4
+DefaultAssay(donor_pu_miao) <- "RNA"
+donor_pu_miao <- AddModuleScore(JoinLayers(donor_pu_miao), features = list(cm4_markers), name = "CM4_module")
+VlnPlot(donor_pu_miao, features = "CM4_module1", group.by = "seurat_clusters", pt.size = 0)
+DimPlot(donor_pu_miao, reduction = "umap", group.by = c("combined_celltype", "seurat_clusters"), label = T)
+
+# write_rds(donor_pu_miao, "/scratch/kwon.so/donor_pu_miao_clustered.rds")
+# write_rds(donor_pu_miao, "/scratch/kwon.so/donor_pu_miao_LV_clustered.rds")
+
+# adding cm4-like column (clusters 7, 18) ------------chagne clusters now 
+donor_pu_miao$cm4_like <- donor_pu_miao@meta.data %>% 
+  dplyr::mutate(cm4_like = ifelse(seurat_clusters %in% c(12, 14, 23, 39) | combined_celltype == "CM4",
+                                  "cm4_like", combined_celltype))
+
+DimPlot(donor_pu_miao, reduction = "umap", group.by = c("cm4_like"))
+
+# calculating proportion of cm4 like for each dataset 
+donor_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "Pu_data") %>% 
+  dplyr::mutate(total_pu = n()) %>% 
+  group_by(cm4_like, total_pu) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_pu * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Pu lab dataset")
+
+donor_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "miao_data") %>% 
+  dplyr::mutate(total_miao = n()) %>% 
+  group_by(cm4_like, total_miao) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_miao * 100) %>% 
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Miao object")
+
+donor_pu_miao@meta.data %>% 
+  dplyr::filter(dataset == "hill_paper") %>% 
+  dplyr::mutate(total_hill = n()) %>% 
+  group_by(cm4_like, total_hill) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_hill * 100) %>%
+  ggplot(aes(cm4_like, prop, fill = cm4_like)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5) + ggtitle("Donor")
+```
+A good thing is that the CM4 like shows similar proportions between the Miao's object and Pu lab dataset. 
+However, donor data does not show any CM4 like cells. 
+
+To verify that cm4 are not present because of age, subset donor from the whole object along with the other cell types and then do a proportion of CMs by age to see if they decrease as they get older. 
+```{r}
+hill_seu <- read_rds("/scratch/kwon.so/hill_seu_preprocessed_before_harmony.rds")
+hill_seu@meta.data
+
+# subset for donor samples
+hill_donor <- subset(hill_seu, subset = ClinicalRank == "Donor" & region == "LV")
+
+# proportion of CMs by age
+cell_age <- hill_donor@meta.data %>%
+  group_by(age) %>%
+  summarise(total_cells = n())
+
+hill_donor@meta.data %>% 
+  group_by(age, MainCellType) %>%
+  summarise(n = n()) %>% 
+  left_join(cell_age, by = join_by(age)) %>% 
+  dplyr::mutate(proportion = n / total_cells * 100) %>% 
+  ggplot(aes(factor(age, levels = c("3y_9m_3d", "9y_7m_6d", "11y")), proportion, fill = MainCellType)) +
+  geom_col() + labs(x = "Age", y = "Proportion", title = "Proportion of CMs by age")
+
+# samples 9 yrs seems to have a large macrophage population 
+# also it clustered next to the CM5 cluster which could be telling of dying cells?
+```
+
+
+
+# Integrating with Pu 
+This Pu lab object composed of original object with human gene names 
+```{r}
+##### integrating using human gene names objects #####
+
+# objects without converted gene names
+hill_cm <- read_rds("/scratch/kwon.so/hill_cm_preprocessed.rds")
+h_neo_hlhs <- subset(hill_cm, subset = ClinicalRank == "Neo_HLHS")
+h_tof_cm <- subset(hill_cm, subset = ClinicalRank == "TOF")
+
+# loading original Pu lab dataset 
+load("/scratch/kwon.so/cm4_multi_species/data/fetal_human/pu_lab/Myo_Pu_lab.Rdata", verbose = T)
+Myo$dataset <- "Pu_data"
+
+# QC looks good
+VlnPlot(Myo, features = c("nCount_RNA", "nFeature_RNA", "percent_mito"), pt.size = 0) 
+
+# add CellType column
+Myo@meta.data <- Myo@meta.data %>%
+  dplyr::mutate(CellType = case_when(seurat_clusters == 0 ~ "Myo_0",
+                                     seurat_clusters == 1 ~ "Myo_1",
+                                     seurat_clusters == 2 ~ "Myo_2",
+                                     seurat_clusters == 3 ~ "Myo_3",
+                                     .default = seurat_clusters)) %>% 
+  dplyr::mutate(combined_celltype = CellType)
+
+# checking correct celltype annotation
+DimPlot(Myo, reduction = "umap", group.by = "CellType")
+
+# integrating Neo_HLHS 
+anchors <- FindIntegrationAnchors(object.list = list(h_neo_hlhs, Myo), dims = 1:30)
+h_neo_pu <- IntegrateData(anchorset = anchors, dims = 1:30)
+h_neo_pu <- h_neo_pu %>%
+  ScaleData() %>% 
+  RunPCA()
+h_neo_pu <- h_neo_pu %>%
+  FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30)
+
+DimPlot(h_neo_pu, reduction = "umap", group.by = "combined_celltype")
+
+# integrating but first processing after subsetting data
+# h_neo_hlhs <- h_neo_hlhs %>%
+#   NormalizeData() %>% 
+#   FindVariableFeatures() %>% 
+#   ScaleData() %>% 
+#   RunPCA()
+# 
+# anchors <- FindIntegrationAnchors(object.list = list(h_neo_hlhs, Myo), dims = 1:30)
+# h_neo_pu <- IntegrateData(anchorset = anchors, dims = 1:30)
+# h_neo_pu <- h_neo_pu %>%
+#   ScaleData() %>% 
+#   RunPCA()
+# h_neo_pu <- h_neo_pu %>%
+#   FindNeighbors(dims = 1:30) %>% 
+#   FindClusters(resolution = 0.5) %>% 
+#   RunUMAP(dims = 1:30)
+# 
+# DimPlot(h_neo_pu, reduction = "umap", group.by = c("combined_celltype", "orig.ident"))
+
+
+##### this seems to be better than integrating pu and hlhs #####
+
+# try separating the samples in pu lab and then integrating all together
+pu_list <- SplitObject(Myo, split.by = "orig.ident")
+pu_list[["hlhs"]] <- h_neo_hlhs
+anchors <- FindIntegrationAnchors(object.list = pu_list, dims = 1:30)
+h_neo_pu <- IntegrateData(anchorset = anchors, dims = 1:30)
+h_neo_pu <- h_neo_pu %>%
+  ScaleData() %>% 
+  RunPCA()
+h_neo_pu <- h_neo_pu %>%
+  FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = c(0.1, 0.3, 0.5, 0.7, 0.9, 1.2)) %>% 
+  RunUMAP(dims = 1:30)
+
+
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("combined_celltype", "orig.ident"))
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("combined_celltype"))
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("age"))
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("seurat_clusters"))
+
+# DimPlot(h_neo_pu, reduction = "umap", group.by = c("integrated_snn_res.0.1", "integrated_snn_res.0.3", "integrated_snn_res.0.5"))
+# DimPlot(h_neo_pu, reduction = "umap", group.by = c("integrated_snn_res.0.7", "integrated_snn_res.0.9", "integrated_snn_res.1.2"))
+
+
+# write_rds(h_neo_hlhs, "/scratch/kwon.so/h_neo_hlhs_integration_for_deg.rds")
+# write_rds(h_tof_cm, "/scratch/kwon.so/h_tof_cm_integration_for_deg.rds")
+
+h_neo_pu@meta.data
+
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("combined_celltype"))
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("integrated_snn_res.0.5"))
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("integrated_snn_res.0.7"))
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("integrated_snn_res.0.9"))
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("integrated_snn_res.1.2"))
+
+# h_neo_pu@meta.data <- h_neo_pu@meta.data %>%
+#   dplyr::mutate(coloring5 = ifelse(integrated_snn_res.0.5 == "3", "X", NA)) %>%
+#   dplyr::mutate(coloring7 = ifelse(integrated_snn_res.0.7 == "6", "X", NA)) %>%
+#   dplyr::mutate(coloring9 = ifelse(integrated_snn_res.0.9 == "7", "X", NA)) %>%
+#   dplyr::mutate(coloring12 = ifelse(integrated_snn_res.1.2 == "8", "X", NA))
+
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("coloring5")) + ggtitle("cluster 3, resolution 0.5")
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("coloring7")) + ggtitle("cluster 6, resolution 0.7")
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("coloring9")) + ggtitle("cluster 7, resolution 0.9")
+DimPlot(h_neo_pu, reduction = "umap", group.by = c("coloring12")) + ggtitle("cluster 8, resolution 1.2")
+
+# cluster resolution 0.5 bunches myo3 and "healthy" hlhs cells 
+# proportions of cell type composition in cluster 3
+h_neo_pu@meta.data %>% 
+  dplyr::filter(integrated_snn_res.0.5 == "3") %>%
+  dplyr::mutate(total_cluster3 = n()) %>% 
+  group_by(combined_celltype, total_cluster3) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_cluster3 * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5)  + ggtitle("cluster 3, resolution 0.5")
+
+# resolution 0.7 and cluster 6 --------------------- resolution 0.7 and cluster 6 is the most accurate 
+h_neo_pu@meta.data %>% 
+  dplyr::filter(integrated_snn_res.0.7 == "6") %>%
+  dplyr::mutate(total_cluster6 = n()) %>% 
+  group_by(combined_celltype, total_cluster6) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_cluster6 * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5)  + ggtitle("cluster 6, resolution 0.7")
+
+h_neo_pu@meta.data %>% 
+  dplyr::filter(integrated_snn_res.0.9 == "7") %>%
+  dplyr::mutate(total_cluster6 = n()) %>% 
+  group_by(combined_celltype, total_cluster6) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_cluster6 * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5)  + ggtitle("cluster 7, resolution 0.9")
+
+h_neo_pu@meta.data %>% 
+  dplyr::filter(integrated_snn_res.1.2 == "8") %>%
+  dplyr::mutate(total_cluster6 = n()) %>% 
+  group_by(combined_celltype, total_cluster6) %>% 
+  summarise(n = n()) %>% summarise(prop = n / total_cluster6 * 100) %>% 
+  ggplot(aes(combined_celltype, prop, fill = combined_celltype)) + geom_col() +
+  geom_text(aes(label = signif(prop, 3)), vjust = -0.5)  + ggtitle("cluster 8, resolution 1.2")
+
+# module score of pu vs hlhs
+AddModuleScore()
+```
+
+```{r}
+# run differential expression analysis
+
+h_neo_hlhs <- read_rds("/scratch/kwon.so/h_neo_hlhs_integration_for_deg.rds")
+
+# create pseudobulk samples (myo_converted will be control samples)
+h_neo_hlhs$replicate <- createFolds(y = h_neo_hlhs$ClinicalRank, k = 3, list = F)
+h_neo_hlhs@meta.data <- h_neo_hlhs@meta.data %>%
+  dplyr::mutate(replicate = ifelse(replicate == 1, "hlhs.1",
+                                   ifelse(replicate == 2, "hlhs.2", "hlhs.3")))
+
+Myo$replicate <- createFolds(y = Myo$orig.ident, k = 3, list = F)
+Myo@meta.data <- Myo@meta.data %>%
+  dplyr::mutate(replicate = ifelse(replicate == 1, "pu.1",
+                                   ifelse(replicate == 2, "pu.2", "pu.3")))
+
+# creating pseudobulk 
+pseudo_neo_pu_merge <- merge(h_neo_hlhs, Myo)
+pseudo_neo_pu_merge@meta.data
+
+# aggregate expression by replicate 
+pseudo_neo_pu <- AggregateExpression(pseudo_neo_pu_merge, group.by = "replicate")[["RNA"]]
+
+# create metadata specifying samples
+pseudo_neo_pu_meta <- data.frame(sample = c("hlhs.1", "hlhs.2", "hlhs.3",
+                                            "pu.1", "pu.2", "pu.3"), 
+                                 condition = relevel(as.factor(c(rep("HLHS", 3),
+                                                                 rep("Control", 3))),
+                                                     ref = "Control"))
+
+dds <- DESeqDataSetFromMatrix(pseudo_neo_pu, colData = pseudo_neo_pu_meta, design = ~condition) 
+rld <- rlog(dds, blind=TRUE)
+plotPCA(rld, intgroup = "condition")
+
+dds <- DESeq(dds)
+res <- results(dds, contrast = c("condition", "HLHS", "Control"), alpha = 0.05)
+res_df <- res %>% data.frame() %>% filter(padj < 0.05)
+
+res_df %>% filter(log2FoldChange > 1)
+res_df %>% filter(log2FoldChange < -1)
+
+
+# GO term of differentially expressed genes
+hlhs_up <- rownames(res_df[res_df$log2FoldChange > 0, ])
+hlhs_down <- rownames(res_df[res_df$log2FoldChange < 0, ])
+
+## Over representation analysis
+go_up <- clusterProfiler::enrichGO(gene = hlhs_up, 
+                     universe = rownames(res_df), 
+                     keyType = "SYMBOL", 
+                     OrgDb = org.Hs.eg.db,
+                     ont = "BP", 
+                     qvalueCutoff = 0.05, 
+                     readable = TRUE)
+
+go_down <- clusterProfiler::enrichGO(gene = hlhs_down, 
+                     universe = rownames(res_df), 
+                     keyType = "SYMBOL", 
+                     OrgDb = org.Hs.eg.db,
+                     ont = "BP", 
+                     qvalueCutoff = 0.05, 
+                     readable = TRUE)
+
+
+over_expressed <- clusterProfiler::enrichGO(gene = rownames(res_df %>% filter(abs(log2FoldChange) > 1)), 
+                                            universe = rownames(res_df), 
+                                            keyType = "SYMBOL", 
+                                            OrgDb = org.Hs.eg.db,
+                                            ont = "BP", 
+                                            qvalueCutoff = 0.05, 
+                                            readable = TRUE)
+
+go_up %>% data.frame()
+go_down %>% data.frame()
+
+over_expressed %>% data.frame()
+
+barplot(go_up, showCategory = 10) + ggtitle("upregulated pathways in HLHS")
+barplot(go_down, showCategory = 10) + ggtitle("upregulated pathways in control")
+
+barplot(over_expressed, showCategory = 10)
+```
+
+```{r}
+# differential expression between neo hlhs and Myo 2month old sample
+
+myo_2m <- subset(Myo, subset = age == "2 months")
+
+myo_2m$replicate <- createFolds(y = myo_2m$orig.ident, k = 3, list = F)
+myo_2m@meta.data <- myo_2m@meta.data %>%
+  dplyr::mutate(replicate = ifelse(replicate == 1, "pu.1",
+                                   ifelse(replicate == 2, "pu.2", "pu.3")))
+
+# creating pseudobulk 
+pseudo_neo_2m <- merge(h_neo_hlhs, myo_2m)
+pseudo_neo_2m@meta.data
+
+# aggregate expression by replicate 
+pseudo_neo_pu <- AggregateExpression(pseudo_neo_2m, group.by = "replicate")[["RNA"]]
+
+# create metadata specifying samples
+pseudo_neo_pu_meta <- data.frame(sample = c("hlhs.1", "hlhs.2", "hlhs.3",
+                                            "pu.1", "pu.2", "pu.3"), 
+                                 condition = relevel(as.factor(c(rep("HLHS", 3),
+                                                                 rep("Control", 3))),
+                                                     ref = "Control"))
+
+dds <- DESeqDataSetFromMatrix(pseudo_neo_pu, colData = pseudo_neo_pu_meta, design = ~condition) 
+rld <- rlog(dds, blind=TRUE)
+plotPCA(rld, intgroup = "condition")
+
+dds <- DESeq(dds)
+res <- results(dds, contrast = c("condition", "HLHS", "Control"), alpha = 0.05)
+res_df <- res %>% data.frame() %>% filter(padj < 0.05)
+
+res_df %>% filter(log2FoldChange > 1)
+res_df %>% filter(log2FoldChange < -1)
+
+
+# GO term of differentially expressed genes
+hlhs_up <- rownames(res_df[res_df$log2FoldChange > 0, ])
+hlhs_down <- rownames(res_df[res_df$log2FoldChange < 0, ])
+
+## Over representation analysis
+go_up <- clusterProfiler::enrichGO(gene = hlhs_up, 
+                     universe = rownames(res_df), 
+                     keyType = "SYMBOL", 
+                     OrgDb = org.Hs.eg.db,
+                     ont = "BP", 
+                     qvalueCutoff = 0.05, 
+                     readable = TRUE)
+
+go_down <- clusterProfiler::enrichGO(gene = hlhs_down, 
+                     universe = rownames(res_df), 
+                     keyType = "SYMBOL", 
+                     OrgDb = org.Hs.eg.db,
+                     ont = "BP", 
+                     qvalueCutoff = 0.05, 
+                     readable = TRUE)
+
+barplot(go_up, showCategory = 20) + ggtitle("upregulated pathways in HLHS")
+barplot(go_down, showCategory = 10) + ggtitle("Overexpressed pathways in control")
+```
+
+
+# also separate out the hlhs population into two since it looks like one overlaps with Myo3 and the other doesnt
+```{r}
+
+```
+
+
+```{r}
+###### mouse gene names objects ######
+
+# neo HLHS and Pu
+anchors <- FindIntegrationAnchors(object.list = list(Myo_converted, neo_hlhs_cm), dims = 1:30)
+neo_pu <- IntegrateData(anchorset = anchors, dims = 1:30)
+neo_pu <- neo_pu %>%
+  ScaleData() %>% 
+  RunPCA()
+neo_pu <- neo_pu %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30)
+
+# TOF and Pu
+anchors <- FindIntegrationAnchors(object.list = list(Myo_converted, tof_cm), dims = 1:30)
+tof_pu <- IntegrateData(anchorset = anchors, dims = 1:30)
+tof_pu <- tof_pu %>%
+  ScaleData() %>% 
+  RunPCA()
+tof_pu <- tof_pu %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30)
+
+# donor and Pu
+anchors <- FindIntegrationAnchors(object.list = list(Myo_converted, donor_lv), dims = 1:30) # try with donor_lv too
+donor_pu <- IntegrateData(anchorset = anchors, dims = 1:30)
+donor_pu <- donor_pu %>%
+  ScaleData() %>% 
+  RunPCA()
+donor_pu <- donor_pu %>% FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 1.2) %>% 
+  RunUMAP(dims = 1:30)
+
+# write_rds(neo_pu, "/scratch/kwon.so/neo_pu_chd.rds")
+# write_rds(tof_pu, "/scratch/kwon.so/tof_pu_chd.rds")
+# write_rds(donor_pu, "/scratch/kwon.so/donor_pu_chd.rds")
+
+neo_pu <- read_rds("/scratch/kwon.so/neo_pu_chd.rds")
+tof_pu <- read_rds("/scratch/kwon.so/tof_pu_chd.rds")
+donor_pu <- read_rds("/scratch/kwon.so/donor_pu_chd.rds")
+
+DimPlot(neo_pu, reduction = "umap", group.by = c("combined_celltype", "dataset", "donor_id"))
+DimPlot(tof_pu, reduction = "umap", group.by = c("combined_celltype", "age", "donor_id"))
+DimPlot(donor_pu, reduction = "umap", group.by = c("combined_celltype", "age", "donor_id"))
+```
+
+
+
