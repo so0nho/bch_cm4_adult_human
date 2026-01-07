@@ -1,0 +1,509 @@
+---
+title: "CM4 human adult population"
+---
+
+Knight adult dataset is done with cm4 fetal human notebook.
+For adult only population, we have kanemaru, kuppe, and tabula sapiens datasets. 
+
+Knight dataset uses adult samples from the kanemaru paper. 
+And we saw that the knight dataset shows a small adult population that overlaps with the CM4 population when integrated with Miao's object. 
+
+*Kanemaru dataset*
+8 regions of the human heart: LV/RV, LA/RA, apex (AX), interventricular septum (SP), SAN, and AVN.
+25 donors ranging from 20 to 75 years.
+without a history of cardiac disease or arrhythmia
+
+*Kuppe dataset*
+31 samples from 23 individuals.
+  4 controls
+  patients with acute myocardial infarction from different time points. 
+
+*Tabula sapiens dataset*
+Human reference atlas comprising 24 tissues and organs 
+
+
+```{r}
+suppressPackageStartupMessages({
+  library(Seurat)
+  library(tidyverse)
+  library(schard) # library to convert h5ad to seurat
+})
+
+options(future.globals.maxSize = 6 * 1024^3)  # 6 GB
+here::i_am("cm4_adult_human.Rmd")
+```
+
+# convert mouse CM4 to human genes
+```{r}
+miao_cm <- read_rds("/scratch/kwon.so/miao_cm.rds")
+
+cm4_markers <- c("1700016D06Rik","2010107E04Rik","Acadvl","Acot2","Acta1","Acta2","Actb","Actc1","Aldoa","Anapc13","Anxa2","Apoe","Aprt","Arl6ip1","Arpc1b","Aspn","Atox1","Atp5b","Atp5e","Atp5g1","Atp5g3","Atp5h","Atp5j","Atp5j2","Atp5l","B2m","Bgn","Calm1","Calr","Cav1","Cd34","Cd63","Cd9","Cd93","Cdh5","Cdk1","Cenpf","Cfap46","Cfl1","Chchd10","Ckm","Cks2","Clu","Col14a1","Col15a1","Col1a1","Col1a2","Col3a1","Col4a1","Col5a1","Col5a2","Col6a1","Col6a2","Col6a3","Cox5a","Cox5b","Cox6a2","Cox6b1","Cox6c","Cox7a2","Cox7c","Cox8b","Crip1","Cryab","Cst3","Cstb","Cthrc1","Ctla2a","Ctla4","Ctsb","Ctsd","Ctsl","Ctsz","Cycs","Dbi","Dcn","Ddah1","Des","Dpt","Ebf1","Eef1a1","Eln","Emilin1","Emp1","Ets1","Fabp3","Fabp3-ps1","Fabp4","Fabp5","Fbn1","Fcrla","Fh1","Fn1","Fstl1","Fth1","Ftl1","Fyb","Gclm","Gm10036","Gm10053","Gm10073","Gm10116","Gm10250","Gm10260","Gm10263","Gm11273","Gm11808","Gm2000","Gm8186","Gm8730","Gm8797","Gm9493","Gm9843","Gnai2","Gpihbp1","Gpx1","Gpx3","Grik3","Grn","Gsn","H19","H2-D1","H2afz","Hba-a1","Hba-a2","Hbb-bs","Hbb-bt","Hist1h2bc","Hnrnpa0","Hsd17b4","Hsp90ab1","Hspa8","Hspb1","Hspe1","Ifitm2","Ifitm3","Igfbp7","Itm2a","Itm2b","Kcnk2","Lgals1","Loxl2","Ltbp4","Lum","Ly6e","Lyz2","Maged2","Marcks","Mb","Mdh2","Mdk","Mfap2","Mfap4","Mgp","Mgst3","Mif","mt-Atp6","mt-Co1","mt-Co2","mt-Co3","mt-Cytb","mt-Nd1","mt-Nd2","mt-Nd3","mt-Nd4","mt-Nd4l","mt-Nd5","mt-Nd6","Mt1","Mt2","Myl3","Ndufa1","Ndufa12","Ndufa2","Ndufa4","Ndufa5","Ndufb11","Ndufb5","Ndufb7","Ndufb8","Ndufb9","Ndufc1","Ndufs2","Ndufs6","Ndufv3","Nid1","Nppa","Nrg1","P4hb","Pcolce","Pdha1","Pdia6","Pfn1","Pgam2","Plcb1","Pmp22","Postn","Ppia","Prdx1","Prdx4","Prdx5","Psap","Ptma","Ptn","Ptrf","Pttg1","Rabgef1","Rbp1","Rcn3","Rgs5","Rpl17","Rpl18a","Rpl19","Rpl26","Rpl27-ps3","Rpl27a","Rpl32","Rpl35a","Rpl41","Rpl6l","Rpl9-ps6","Rplp0","Rplp1","Rps12-ps3","Rps14","Rps16","Rps18-ps3","Rps19","Rps23","Rps26-ps1","Rps27a","Rps27rt","Rps29","Rps3","Rps3a1","Rps4x","Rps5","Rps6","Rps8","Rps9","Rpsa","S100a1","S100a10","S100a11","S100a16","S100a6","Sepp1","Serpine2","Serpinh1","Sfrp1","Slc16a2","Slc39a1","Spag6l","Sparc","Sparcl1","Spp1","Stmn1","Tagln","Tagln2","Tecpr2","Thbs1","Timp1","Tmsb10","Tmsb4x","Top2a","Tpi1","Tpt1","Tspan13","Tspo","Tuba1a","Tuba1b","Tubb4b","Tubb5","Txn1","Txndc5","Ubb","Ucp2","Uqcr10","Uqcr11","Uqcrb","Uqcrfs1","Uqcrh", "Uqcrq", "Vim", "Wbp5", "Wdr89")
+
+mouse_markers <- list(
+  CM = c("Tnnt2", "Actc1", "Myh6", "Myh7", "Myl2", "Myl7"),
+  EC = c("Pecam1", "Cdh5", "Vegfa", "Kdr", "Nos3"),
+  SMC = c("Acta2", "Tagln", "Myh11", "Smtn"),
+  FB = c("Col1a1", "Col3a1", "Postn", "Dcn", "Tcf21"),
+  Macro = c("Adgre1", "Cd68", "Itgam", "Csf1r", "Mrc1"),
+  B_cells = c("Cd19", "Cd79a", "Ms4a1"),   
+  T_cells = c("Cd3e", "Cd4", "Cd8a", "Il7r"),
+  Meso = c("Msln", "Wt1"),
+  Pericytes = c("Pdgfrb", "Cspg4", "Anpep"),
+  Mono = c("Cd14", "Ms4a7"),
+  NK = c("Nkg7"),
+  DC = c("Cst3")
+)
+
+cm4_human <- orthogene::convert_orthologs(gene_df = cm4_markers,
+                                        gene_input = "rownames", 
+                                        gene_output = "rownames", 
+                                        input_species = "mouse",
+                                        output_species = "human",
+                                        non121_strategy="drop_both_species",
+                                        method = "gprofiler")
+
+cm4_human <- rownames(cm4_human)
+
+preprocess <- function(seu_obj) {
+  seu_obj <- seu_obj %>% 
+    NormalizeData() %>% 
+    FindVariableFeatures() %>% 
+    ScaleData() %>% 
+    RunPCA()
+  
+  return(seu_obj)
+}
+
+clustering <- function(seu_obj, reduc = "pca", res = 0.5, rname = "umap") {
+  seu_obj <- seu_obj %>% 
+  FindNeighbors(dims = 1:30, reduction = reduc) %>% 
+  FindClusters(resolution = res) %>% 
+  RunUMAP(dims = 1:30, reduction = reduc, reduction.name = rname)
+  return(seu_obj)
+}
+```
+
+
+# Kanemaru dataset
+```{r}
+# kane_seu <- h5ad2seurat("/scratch/kwon.so/cm4_multi_species/data/adult_human/kanemaru_nature/Global_raw.h5ad")
+# kane_seu$dataset <- "kanemaru"
+# kane_seu$combined_celltype <- kane_seu@meta.data %>% dplyr::mutate(combined_celltype = cell_type)
+
+# write_rds(kane_seu, "/scratch/kwon.so/kanemaru_converted_seurat.rds")
+kane_seu <- read_rds("/scratch/kwon.so/kanemaru_converted_seurat.rds")
+
+VlnPlot(kane_seu, features = c("nCount_RNA", "nFeature_RNA", "pct_counts_mt"), pt.size = 0)
+
+# converting ENSEMBL gene ids to mouse genes since it converts to gene symbols 
+kane_mtx <- kane_seu@assays$RNA@counts
+kane_counts <- orthogene::convert_orthologs(gene_df = kane_mtx,
+                                        gene_input = "rownames", 
+                                        gene_output = "rownames", 
+                                        input_species = "human",
+                                        output_species = "mouse",
+                                        non121_strategy="drop_both_species",
+                                        method = "gprofiler")
+
+# create a seurat with mouse gene
+kane_seu_test <- CreateSeuratObject(kane_counts, project = "kanemaru", meta.data = kane_seu@meta.data)
+kane_seu_test <- kane_seu_test %>%
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+
+kane_seu_test <- kane_seu_test %>%
+  FindNeighbors(dims = 1:30) %>% 
+  FindClusters() %>% 
+  RunUMAP(dims = 1:30)
+
+
+# write_rds(kane_seu_test, "/scratch/kwon.so/kanemaru_all_celltypes.rds")
+# kane_seu_test <- read_rds("/scratch/kwon.so/kanemaru_all_celltypes.rds")
+
+
+DimPlot(kane_seu_test, reduction = "umap", group.by = c("combined_celltype"))
+DimPlot(kane_seu, reduction = "Xumap_", group.by = c("combined_celltype"))
+
+DimPlot(kane_seu_test, reduction = "umap", group.by = c("batch"))
+DimPlot(kane_seu, reduction = "Xumap_", group.by = c("batch"))
+
+# kit_10x seems to be the issue of batch effect
+DimPlot(kane_seu_test, reduction = "umap", group.by = c("kit_10x"))
+```
+
+```{r}
+kane_seu_test <- read_rds("/scratch/kwon.so/kanemaru_all_celltypes.rds")
+
+### subset for CMs ###
+kane_seu_cm <- subset(kane_seu_test, subset = combined_celltype %in% c("Ventricular Cardiomyocyte"))
+kane_seu_cm@meta.data
+
+# checking expression of cm4 markers and module score
+DotPlot(kane_seu_cm, features = cm4_markers, group.by = "age")
+
+kane_seu_cm <- AddModuleScore(kane_seu_cm, features = list(cm4_markers), name = "cm4_score")
+kane_seu_cm@meta.data
+VlnPlot(kane_seu_cm, features = "cm4_score1", group.by = "age", pt.size = 0) + geom_hline(yintercept = 0, linetype = "dotted")
+
+
+DimPlot(kane_seu_cm, reduction = "umap", group.by = "kit_10x")
+DimPlot(kane_seu_cm, reduction = "umap", group.by = "region")
+
+
+# write_rds(kane_seu_cm, "/scratch/kwon.so/kane_seu_cm.rds")
+# kane_seu_cm <- read_rds("/scratch/kwon.so/kane_seu_cm.rds")
+
+
+##################### integrate again after kane seu cm finishes above
+
+# now lets see where the age clusters localize with the CM4 markers in Miao's object 
+# integrate by kit_10x
+kane_seu_testing <- harmony::RunHarmony(kane_seu_cm, group.by.vars = "kit_10x")
+kane_seu_testing <- kane_seu_testing %>% 
+  FindNeighbors(dims = 1:30, reduction = "harmony") %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30, reduction = "harmony", reduction.name = "harmony.umap")
+DimPlot(kane_seu_testing, reduction = "harmony.umap", group.by = c("kit_10x", "combined_celltype"))
+
+##################### ^^^^^^^^^ 
+
+# then need to integrate with Miao's but first split it by kit_10x to be able to run integration when combined with miao's 
+
+
+# proportion of CMs per age 
+total_cells <- kane_seu_test@meta.data %>% dplyr::group_by(age) %>% dplyr::summarise(total_cells = n())
+kane_seu_test@meta.data %>%
+  # dplyr::filter(cm4_like == "CM4_like") %>% 
+  group_by(age, combined_celltype) %>% 
+  summarise(n = n()) %>% 
+  left_join(total_cells, by = join_by(age)) %>% 
+  dplyr::mutate(proportion = n / total_cells * 100) %>% 
+  ggplot(aes(age, proportion, fill = combined_celltype)) + geom_col() +
+  # geom_text(aes(label = signif(proportion, 3)), vjust = -0.5) +
+  ggtitle("Proportion of CM per age") + 
+  theme_classic()
+```
+
+```{r}
+# integrate with Miao's object to see where they cluster 
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, kane_seu_cm), dims = 1:30)
+combined_km <- IntegrateData(anchorset = anchors, dims = 1:30)
+
+combined_km <- combined_km %>%
+  ScaleData() %>% 
+  RunPCA()
+
+# write_rds(combined_km, "/scratch/kwon.so/for_now_keeping_combined_km.rds")    
+combined_km <- read_rds("/scratch/kwon.so/for_now_keeping_combined_km.rds")
+
+combined_km <- FindNeighbors(combined_km, dims = 1:30)
+combined_km <- FindClusters(combined_km, resolution = 0.9) # increase resolution until miao's object shows all cm clusters 
+combined_km <- RunUMAP(combined_km, dims = 1:30)
+
+DimPlot(combined_km, reduction = "umap", group.by = c("combined_celltype"), raster = F)
+DimPlot(combined_km, reduction = "umap", group.by = "seurat_clusters", raster = F)
+DimPlot(combined_km, reduction = "umap", group.by = "region", raster = F)
+DimPlot(combined_km, reduction = "umap", group.by = "age", raster = F)
+DimPlot(combined_km, reduction = "umap", group.by = "kit_10x", raster = F)
+
+```
+From the integration age 60-65 closely clusters with CM4. So will subset for age 60-65 and then find out what is the difference that causes them to cluster closely 
+
+## testing integration by separating by kit_10x and then doing find anchors ------------ do this again since it didnt finish
+```{r}
+kane_cm_list <- SplitObject(kane_seu_cm, split.by = "kit_10x")
+
+kane_cm_list[["miao_cm"]] <- miao_cm
+
+anchors <- FindIntegrationAnchors(kane_cm_list, dims = 1:30)
+combined_test <- IntegrateData(anchorset = anchors, dims = 1:30)
+combined_test <- combined_test %>%
+  ScaleData() %>% 
+  RunPCA()
+
+combined_test <- combined_test %>% 
+  FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.5) %>% 
+  RunUMAP(dims = 1:30)
+```
+
+
+
+
+
+
+
+## subset for age 60-65 since they show the closest clustering to CM4
+```{r}
+kane_60 <- subset(combined_km, subset = age %in% c("P1", "P8", "60-65"))
+
+DimPlot(kane_60, group.by = "age")
+
+
+combined_km@meta.data
+kane_seu_cm@meta.data
+
+
+DimPlot(combined_km, reduction = "umap", group.by = "kit_10x", raster = F)
+
+
+####### below is just a test, but integration looks weird
+########### maybe i should subset for region == "LV" and MainCellType == "Ventricular Cardiomyocyte"
+kane_cm_region <- subset(kane_seu_test, subset = combined_celltype %in% c("Ventricular Cardiomyocyte") & region == "LV")
+kane_cm_region@meta.data
+DimPlot(kane_cm_region, reduction = "umap", group.by = c("region", "seurat_clusters"))
+
+kane_cm_region <- preprocess(kane_cm_region)
+kane_cm_region <- clustering(kane_cm_region, res = 0.5)
+
+DimPlot(kane_cm_region, reduction = "umap", group.by = c("region", "seurat_clusters"))
+
+
+
+
+
+
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, kane_cm_region), dims = 1:30)
+combined_region <- IntegrateData(anchorset = anchors, dims = 1:30)
+
+combined_region <- combined_region %>%
+  ScaleData() %>% 
+  RunPCA()
+
+combined_region <- FindNeighbors(combined_region, dims = 1:30)
+combined_region <- FindClusters(combined_region, resolution = 0.9)  
+combined_region <- RunUMAP(combined_region, dims = 1:30)
+
+DimPlot(combined_region, reduction = "umap", group.by = c("combined_celltype", "kit_10x"), raster = F)
+```
+
+
+
+
+# Kuppe dataset
+
+####### get separate objects for each patient and then do integration for all of them 
+```{r}
+kuppe_seu <- h5ad2seurat("/scratch/kwon.so/cm4_multi_species/data/adult_human/kuppe_nature/snRNA-seq.h5ad")
+kuppe_seu@meta.data
+
+kuppe_seu$dataset <- "kuppe"
+kuppe_seu$combined_celltype <- kuppe_seu$cell_type_original
+
+# subset for CMs
+kuppe_cm <- subset(kuppe_seu, subset = combined_celltype == "Cardiomyocyte" & !is.na(patient))
+kuppe_cm@meta.data
+
+DimPlot(kuppe_cm, reduction = "Xumap_", group.by = "patient")
+
+DotPlot(kuppe_cm, features = cm4_markers, group.by = "patient_group")
+
+
+# converting to mouse genes 
+kuppe_mtx <- kuppe_cm@assays$RNA@counts
+kuppe_counts <- orthogene::convert_orthologs(gene_df = kuppe_mtx,
+                                        gene_input = "rownames", 
+                                        gene_output = "rownames", 
+                                        input_species = "human",
+                                        output_species = "mouse",
+                                        non121_strategy="drop_both_species",
+                                        method = "gprofiler")
+
+kuppe_seu_t <- CreateSeuratObject(kuppe_counts, project = "kuppe", meta.data = kuppe_cm@meta.data)
+kuppe_seu_t <- kuppe_seu_t %>%
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+
+kuppe_seu_t <- kuppe_seu_t %>%
+  FindNeighbors(dims = 1:30) %>% 
+  FindClusters() %>% 
+  RunUMAP(dims = 1:30)
+
+
+# write_rds(kuppe_seu_t, "/scratch/kwon.so/kuppe_cm_mouse.rds")
+# kuppe_seu_t <- read_rds("/scratch/kwon.so/kuppe_cm_mouse.rds")
+kuppe_seu_t@meta.data
+DotPlot(kuppe_seu_t, features = cm4_markers, group.by = "major_labl")
+
+kuppe_seu_t <- AddModuleScore(kuppe_seu_t, features = list(cm4_markers), name = "cm4_score")
+VlnPlot(kuppe_seu_t, features = "cm4_score1", group.by = "patient", pt.size = 0)
+
+
+# integrating
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, kuppe_seu_t), dims = 1:30)
+combined_kup <- IntegrateData(anchorset = anchors, dims = 1:30)
+
+combined_kup <- combined_kup %>%
+  ScaleData() %>% 
+  RunPCA()
+ 
+combined_kup <- FindNeighbors(combined_kup, dims = 1:30)
+combined_kup <- FindClusters(combined_kup, resolution = 0.4)
+combined_kup <- RunUMAP(combined_kup, dims = 1:30)
+
+# write_rds(combined_kup, "/scratch/kwon.so/combined_kup.rds")
+# combined_kup <- read_rds("/scratch/kwon.so/combined_kup.rds")
+
+DimPlot(combined_kup, reduction = "umap", group.by = c("combined_celltype"))
+DimPlot(combined_kup, reduction = "umap", group.by = c("age"))
+
+# harmony since there seems to be batch effect by patient
+combined_kup@meta.data <- combined_kup@meta.data %>% dplyr::mutate(patient = ifelse(is.na(patient), "miao_data", patient))
+
+combined_kup <- harmony::RunHarmony(combined_kup, group.by.vars = "patient")
+combined_kup <- combined_kup %>%
+  FindNeighbors(reduction = "harmony", dims = 1:30) %>%
+  FindClusters() %>%
+  RunUMAP(dims = 1:30, reduction = "harmony", reduction.name = "harmony.umap")
+
+DimPlot(combined_kup, reduction = "harmony", group.by = "combined_celltype")
+
+
+
+
+####### however, need to make sure that the integration went correctly
+
+```
+
+## separating kuppe dataset by patient ------- still need to do and might not be a good idea since it takes so long to integrate
+
+# try integrating by layers?????
+```{r}
+kuppe_seu_t <- read_rds("/scratch/kwon.so/kuppe_cm_mouse.rds")
+
+
+kup_p1 <- subset(kuppe_seu_t, subset = patient == "P1") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p2 <- subset(kuppe_seu_t, subset = patient == "P2") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p3 <- subset(kuppe_seu_t, subset = patient == "P3") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p4 <- subset(kuppe_seu_t, subset = patient == "P4") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p5 <- subset(kuppe_seu_t, subset = patient == "P5") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p6 <- subset(kuppe_seu_t, subset = patient == "P6") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p7 <- subset(kuppe_seu_t, subset = patient == "P7") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p8 <- subset(kuppe_seu_t, subset = patient == "P8") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p9 <- subset(kuppe_seu_t, subset = patient == "P9") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p10 <- subset(kuppe_seu_t, subset = patient == "P10") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p11 <- subset(kuppe_seu_t, subset = patient == "P11") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p12 <- subset(kuppe_seu_t, subset = patient == "P12") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p13 <- subset(kuppe_seu_t, subset = patient == "P13") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p14 <- subset(kuppe_seu_t, subset = patient == "P14") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p15 <- subset(kuppe_seu_t, subset = patient == "P15") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p16 <- subset(kuppe_seu_t, subset = patient == "P16") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p17 <- subset(kuppe_seu_t, subset = patient == "P17") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p18 <- subset(kuppe_seu_t, subset = patient == "P18") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p19 <- subset(kuppe_seu_t, subset = patient == "P19") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+kup_p20 <- subset(kuppe_seu_t, subset = patient == "P20") %>% 
+  NormalizeData() %>% 
+  FindVariableFeatures() %>% 
+  ScaleData() %>% 
+  RunPCA()
+
+
+anchors <- FindIntegrationAnchors(object.list = list(miao_cm, kup_p1,  kup_p2, kup_p3, kup_p4, kup_p5, kup_p6, kup_p7, kup_p8, kup_p9, kup_p10, kup_p11, kup_p12,  kup_p14, kup_p15, kup_p17, kup_p18, kup_p19, kup_p20), dims = 1:30)
+combined_kuppe_sep <- IntegrateData(anchorset = anchors, dims = 1:30)
+
+combined_kuppe_sep <- combined_kuppe_sep %>%
+  ScaleData() %>% 
+  RunPCA()
+ 
+combined_kuppe_sep <- FindNeighbors(combined_kuppe_sep, dims = 1:30)
+combined_kuppe_sep <- FindClusters(combined_kuppe_sep, resolution = 0.4)
+combined_kuppe_sep <- RunUMAP(combined_kuppe_sep, dims = 1:30)
+
+DimPlot()
+```
+
+
+
+
+
+
+# Tabula sapiens dataset
+```{r}
+tabula_seu <- h5ad2seurat("/scratch/kwon.so/cm4_multi_species/data/adult_human/tabula_sapiens/GSM6058681_TabulaSapiens.h5ad")
+tabula_heart_seu <- h5ad2seurat("/scratch/kwon.so/cm4_multi_species/data/adult_human/tabula_sapiens/Heart_TSP1_30_version2d_10X_smartseq_scvi_Nov122024.h5ad")
+
+# add dataset and combined_celltype if possible
+
+```
+
+
